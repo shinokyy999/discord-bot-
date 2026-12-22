@@ -1,0 +1,9 @@
+.env
+data/
+__pycache__/
+*.pyc
+*.tmp
+# картинки генерируются заново (python generate_assets.py или при первом запуске бота)
+assets/generated/
+# свои картинки-основы (чужие изображения не выкладываем)
+assets/source/
