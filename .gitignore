@@ -7,3 +7,5 @@ __pycache__/
 assets/generated/
 # свои картинки-основы (чужие изображения не выкладываем)
 assets/source/
+xiii-pack.zip
+.venv/
