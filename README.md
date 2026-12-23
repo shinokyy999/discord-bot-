@@ -44,7 +44,7 @@ A Discord bot that builds and runs a fully styled community server: roles, chann
 | **Private voice rooms** | Joining a special channel creates a personal room. Its owner can rename, limit, lock or hide it, remove members and hand it over. Empty rooms are deleted |
 | **Moderation** | `/ban` `/unban` `/kick` `/mute` `/unmute` `/clear` `/warn` `/warns` `/clearwarns`. Three warnings lead to a one-hour timeout |
 | **Logs** | Joins, leaves, edited and deleted messages, moderator actions |
-| **Stickers and emojis** | `/stickers` uploads 5 stickers, `/emojis` uploads 15 emojis |
+| **Stickers and emojis** | `/stickers` uploads 4 stickers, `/emojis` uploads 15 emojis |
 | **Utilities** | `/embed` `/divider` `/invite` `/userinfo` `/serverinfo` `/avatar` `/perms` `/ping` `/help` |
 
 ## Getting started
