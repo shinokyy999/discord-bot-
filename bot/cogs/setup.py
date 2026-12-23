@@ -11,7 +11,7 @@ from discord.ext import commands
 from core import ASSETS, asset, channel, embed, fail, ok, role, store, RED, DEEP, WHITE, BLACK
 import anketa
 import rules as rules_text
-from views import COLOR_ROLES, PING_ROLES, RolesView, TicketPanelView, VerifyView
+from views import PING_ROLES, RolesView, TicketPanelView, StreamerView, VerifyView, TWITCH_URL
 
 P = discord.PermissionOverwrite
 
@@ -26,12 +26,14 @@ BOT = dict(CHAT, manage_messages=True, manage_channels=True, connect=True, move_
            manage_roles=True)
 
 ROLES = [  # ключ, название, цвет, отображать отдельно, права
-    ("admin_role", "👑 XIII · Владыка", RED, True, discord.Permissions(administrator=True)),
-    ("staff_role", "⚔ Хранитель", DEEP, True, discord.Permissions(
+    ("admin_role", "⁝ xiii · overlord﹒𓆩♱𓆪", RED, True, discord.Permissions(administrator=True)),
+    ("staff_role", "⁝ keeper﹒⊰⊱", DEEP, True, discord.Permissions(
         kick_members=True, ban_members=True, moderate_members=True, manage_messages=True,
         manage_nicknames=True, mute_members=True, move_members=True, view_audit_log=True)),
+    # выдаётся вручную; открывает войсы из STREAMER_ONLY
+    ("streamer_role", "⁝ streamer﹒⊚", 0x9146FF, True, discord.Permissions.none()),
     # выдаётся всем при входе; стоит в самом низу, поэтому её цвет виден, только если других нет
-    ("member_role", "🌺 ботик", 0xE8DCD6, True, discord.Permissions.none()),
+    ("member_role", "⁝ botik﹒୨୧", 0xE8DCD6, True, discord.Permissions.none()),
 ]
 
 # Названия категорий и каналов. Меняй как хочешь и запускай /setup — бот переименует
@@ -70,7 +72,7 @@ N = {
     "rules": ch(MID, "📜", "правила", "✦"),
     "anketa": ch(MID, "🩸", "анкета", "♡"),
     "roles": ch(MID, "🎴", "роли", "୨୧"),
-    "news": ch(END, "🕊️", "новости", "✧"),
+    "news": ch(END, "🕊️", "стрим", "✧"),
 
     "cat_chat": cat(2, "ОБЩЕНИЕ", "︶꒷꒦", "꒷꒦︶"),
     "general": ch(TOP, "💬", "общий", "⊹"),
@@ -81,16 +83,40 @@ N = {
 
     "cat_voice": cat(3, "ГОЛОС", "☾ ⋆⋅", "⋅⋆ ☽"),
     "voice_create": vc(ALT, "➕", "создать комнату", "⟡"),
-    "voice": [vc(TOP, "🌙", "Лунный сад", "☾"), vc(MID, "🥀", "Тихий уголок", "♱"),
-              vc(END, "🎮", "Игровая", "✦")],
+    "cat_games": cat(4, "ИГРЫ", "✦ ⋆⋅", "⋅⋆ ✦"),
+    "cat_cinema": cat(5, "КИНО", "✧ ⊹₊", "₊⊹ ✧"),
+    "cat_stream": cat(6, "СТРИМ", "⊚ ˖⁺", "⁺˖ ⊚"),
 
-    "cat_support": cat(4, "ПОДДЕРЖКА", "୨୧ ‧₊˚", "˚₊‧ ୨୧"),
+    "cat_support": cat(7, "ПОДДЕРЖКА", "୨୧ ‧₊˚", "˚₊‧ ୨୧"),
     "tickets": ch(ALT, "🏮", "тикеты", "♡"),
 
-    "cat_staff": cat(5, "ПЕРСОНАЛ", "♱ ⊰", "⊱ ♱"),
+    "cat_staff": cat(8, "ПЕРСОНАЛ", "♱ ⊰", "⊱ ♱"),
     "logs": ch(ALT, "🗝️", "логи", "⌗"),
     "mod": ch(ALT, "⚔️", "модерация", "♱"),
 }
+
+# Голосовые каналы по категориям: (ключ хранилища, название, символ). Порядок в списке = порядок
+# на сервере. Каналы запоминаются по ключу: переставлять и переносить строки можно свободно,
+# а новому войсу нужен новый ключ (следующий номер; voice_0, 1, 2, 7, 8, 9, 11, 12 уже были заняты).
+VOICES = {
+    "cat_voice": [("voice_10", "сплетни", "𝜗𝜚"), ("voice_6", "свидание", "♡"),
+                  ("voice_20", "одиночество", "♱"), ("voice_13", "афк", "ᶻ𝗓𐰁")],
+    "cat_games": [("voice_3", "дуо", "⪩⪨"), ("voice_4", "трио", "⟁"), ("voice_5", "фулл", "✮"),
+                  ("voice_19", "кастом", "⊕")],
+    "cat_cinema": [("voice_17", "сериалы", "⊹"), ("voice_18", "аниме", "❀")],
+    "cat_stream": [("voice_14", "в эфире", "⊚"), ("voice_15", "стрим со зрителями", "✧"),
+                   ("voice_16", "за кадром", "⌗")],
+}
+# лимит мест (ставится при создании канала; потом его можно менять вручную)
+VOICE_LIMITS = {"voice_3": 2, "voice_4": 3, "voice_5": 5, "voice_6": 2, "voice_20": 1}
+# сюда заходят только streamer и персонал (остальные видят канал, но войти не могут)
+STREAMER_ONLY = ("voice_14", "voice_16")
+# сюда Discord сам переносит молчащих участников (время — в секундах: 60, 300, 900, 1800, 3600)
+# 3600 — максимум Discord. Вручную зайти нельзя: вход закрыт для всех, кроме администраторов
+AFK_KEY, AFK_TIMEOUT = "voice_13", 3600
+# порядок категорий на сервере
+CAT_ORDER = ["cat_info", "cat_chat", "cat_voice", "cat_games", "cat_cinema", "cat_stream",
+             "cat_support", "cat_staff"]
 
 _cat_same = cat
 _WITH_EMOJI = {
@@ -170,8 +196,24 @@ for _k, _v in _WITH_EMOJI.items():
         OLD["voice"] = [[w, *o] for w, o in zip(_v, OLD["voice"])]
     elif not _k.startswith("cat_"):
         OLD.setdefault(_k, []).insert(0, _v)
+OLD["news"].insert(0, ch(END, "🕊️", "новости", "✧"))  # канал новостей стал каналом стримов
+OLD["cat_support"].insert(0, cat(4, "ПОДДЕРЖКА", "୨୧ ‧₊˚", "˚₊‧ ୨୧"))
+OLD["cat_staff"].insert(0, cat(5, "ПЕРСОНАЛ", "♱ ⊰", "⊱ ♱"))
 
 
+OLD_TITLES = {"voice_13": [("АФК", "ᶻ𝗓𐰁"), ("Сонное царство", "ᶻ𝗓𐰁")]}  # прошлые названия войсов
+
+
+def voice_plan(cat_key: str):
+    """(ключ, название с «деревом», прошлые названия) для войсов категории."""
+    items = VOICES[cat_key]
+    for i, (key, title, tail) in enumerate(items):
+        tree = END if i == len(items) - 1 else TOP if i == 0 else MID
+        n = int(key.split("_")[1])
+        legacy = OLD["voice"][n] if n < len(OLD["voice"]) else []
+        yield key, vc(tree, "", title, tail), [
+            vc(t, "", a, b) for a, b in [(title, tail), (title[0].upper() + title[1:], tail),
+                                               *OLD_TITLES.get(key, [])] for t in (TOP, MID, END)] + legacy
 
 
 class Setup(commands.Cog):
@@ -209,13 +251,21 @@ class Setup(commands.Cog):
         store.save()
         return removed
 
-    async def _order_roles(self, g: discord.Guild, order: list[discord.Role]) -> str:
-        top = g.me.top_role.position
-        movable = [r for r in order if r.position < top]
-        if len(movable) < len(order) or top <= len(order):
+    async def _order_roles(self, g: discord.Guild, upper: list[discord.Role],
+                           lower: list[discord.Role]) -> str:
+        """upper — сразу под ролью бота, lower — в самый низ. Роли, которые уже были
+        на сервере, остаются между ними в прежнем порядке и сохраняют цвет и группы."""
+        roles = await g.fetch_roles()  # свежие позиции: кэш мог не успеть за созданием ролей
+        by_id = {r.id: r for r in roles}
+        bot_role = by_id[g.me.top_role.id]
+        ours = {r.id for r in upper + lower}
+        if any(by_id[i] >= bot_role for i in ours):
             return ("Подними роль бота **на самый верх** в настройках ролей и запусти /setup ещё раз — "
                     "тогда бот выстроит роли по порядку и сможет их выдавать.")
-        positions = {r: top - 1 - i for i, r in enumerate(order)}
+        existing = [r for r in sorted(roles, reverse=True)
+                    if r < bot_role and not r.is_default() and r.id not in ours]
+        full = upper + existing + lower
+        positions = {r: len(full) - i for i, r in enumerate(full)}
         try:
             await g.edit_role_positions(positions, reason="XIII /setup: порядок ролей")
         except discord.HTTPException as e:
@@ -256,12 +306,28 @@ class Setup(commands.Cog):
             store.set(g.id, **{key: ch.id})
         return ch
 
-    async def _voice(self, g, cat, key, name, old=()):
+    async def _voice(self, g, cat, key, name, old=(), limit=0, overwrites=None):
         ch = self._find(g, key, discord.VoiceChannel, (name, *old), g.voice_channels)
         if ch is None:
-            ch = await g.create_voice_channel(name, category=cat, reason="XIII /setup")
-        await ch.edit(name=name, category=cat, sync_permissions=True, reason="XIII /setup")
+            ch = await g.create_voice_channel(name, category=cat, user_limit=limit,
+                                               overwrites=overwrites or {}, reason="XIII /setup")
+        perms = {"sync_permissions": True} if overwrites is None else {"overwrites": overwrites}
+        await ch.edit(name=name, category=cat, reason="XIII /setup", **perms)
         store.set(g.id, **{key: ch.id})
+
+    async def _order_channels(self, g: discord.Guild):
+        """Ставит категории и войсы по порядку одним запросом. Чужие категории не перемешиваются."""
+        ours = [store.get(g.id, k) for k in CAT_ORDER]
+        current = [c.id for c in sorted(g.categories, key=lambda c: (c.position, c.id))]
+        others = [i for i in current if i not in ours]
+        first = min((current.index(i) for i in ours if i in current), default=0)
+        before = [i for i in current[:first] if i in others]
+        cats = before + ours + others[len(before):]
+        voices = [store.get(g.id, k) for k in
+                  ["voice_create"] + [key for items in VOICES.values() for key, *_ in items]]
+        payload = [{"id": i, "position": n} for ids in (cats, voices) for n, i in enumerate(ids)]
+        # в discord.py нет публичного метода для порядка сразу многих каналов
+        await g._state.http.bulk_channel_update(g.id, payload, reason="XIII /setup: порядок каналов")
 
     @app_commands.command(name="setup", description="Развернуть оформление сервера XIII: роли, каналы, панели")
     @app_commands.describe(icon_and_banner="Поставить анимированную иконку и баннер (нужны бусты)")
@@ -279,8 +345,6 @@ class Setup(commands.Cog):
         for key, name, color, hoist, perms in ROLES:
             roles[key] = await self._role(g, key, name, color, hoist, perms, rename=True)
         none = discord.Permissions.none()
-        color_roles = [await self._role(g, k, anketa.role_name(n, em), c, False, none, rename=True)
-                       for k, (n, c, em) in COLOR_ROLES.items()]
         groups = {}
         for group_name, group in anketa.GROUPS.items():  # пол, возраст, игры, ранги
             groups[group_name] = [await self._role(g, k, anketa.role_name(n, em), c, False, none, rename=True)
@@ -293,10 +357,11 @@ class Setup(commands.Cog):
                 await r.edit(mentionable=True)
         member, staff = roles["member_role"], roles["staff_role"]
 
-        # порядок сверху вниз: цвет ника из меню важнее всего, «ботик» — в самом низу
-        order = ([roles["admin_role"], staff] + color_roles + groups["rank"] + groups["gender"]
-                 + groups["age"] + groups["games"] + ping_roles + [member])
-        order_note = await self._order_roles(g, order)
+        # сверху — персонал и стримеры, затем роли, которые уже были на сервере,
+        # внизу — роли анкеты, пинги и последним «ботик»
+        order_note = await self._order_roles(
+            g, [roles["admin_role"], staff, roles["streamer_role"]],
+            groups["rank"] + groups["gender"] + groups["age"] + groups["games"] + ping_roles + [member])
         # роль «ботик» — всем, кто уже на сервере
         given = 0
         for m in g.members:
@@ -319,7 +384,11 @@ class Setup(commands.Cog):
         ch_rules = await self._text(g, info, N["rules"], "rules_channel", old=OLD["rules"])
         ch_verify = await self._text(g, info, N["anketa"], "verify_channel", old=OLD["anketa"])
         ch_roles = await self._text(g, info, N["roles"], "roles_channel", old=OLD["roles"])
-        await self._text(g, info, N["news"], "news_channel", old=OLD["news"])
+        # стрим: читают все, анонсы пишут стримеры
+        ch_stream = await self._text(g, info, N["news"], "news_channel", "Анонсы стримов", overwrites={
+            everyone: P(**READ, send_messages=False, add_reactions=False),
+            member: P(**READ, send_messages=False, add_reactions=False),
+            roles["streamer_role"]: P(**CHAT), me: P(**BOT)}, old=OLD["news"])
 
         # общение и голос открыты всем: это нужно для онбординга Discord
         # (минимум 5 каналов, где @everyone может писать)
@@ -336,13 +405,18 @@ class Setup(commands.Cog):
         await self._text(g, chat, N["commands"], "commands_channel", "Команды ботов", old=OLD["commands"])
 
         voice = await self._cat(g, "cat_voice", N["cat_voice"], open_, old=OLD["cat_voice"])
-        for i, (v, old_v) in enumerate(zip(N["voice"], OLD["voice"])):
-            await self._voice(g, voice, f"voice_{i}", v, old=old_v)
+        closed = dict(VOICE, connect=False)
+        streamers = {everyone: P(**CHAT, **closed), member: P(**CHAT, **closed),
+                     roles["streamer_role"]: P(**CHAT, **VOICE), staff: P(**CHAT, **VOICE), me: P(**BOT)}
+        afk_only = {everyone: P(**CHAT, **closed), member: P(**CHAT, **closed), me: P(**BOT)}
+        special = {**{k: streamers for k in STREAMER_ONLY}, AFK_KEY: afk_only}
         # зайди сюда — бот создаст личную комнату (cogs/rooms.py)
         await self._voice(g, voice, "voice_create", N["voice_create"], old=OLD["voice_create"])
-        creator = g.get_channel(store.get(g.id, "voice_create"))
-        if creator:
-            await creator.edit(position=0, reason="XIII /setup")
+        for cat_key in VOICES:
+            c = voice if cat_key == "cat_voice" else await self._cat(g, cat_key, N[cat_key], open_)
+            for key, v, old_v in voice_plan(cat_key):
+                await self._voice(g, c, key, v, old=old_v, limit=VOICE_LIMITS.get(key, 0),
+                                  overwrites=special.get(key))
 
         support = await self._cat(g, "cat_support", N["cat_support"], hidden, old=OLD["cat_support"])
         store.set(g.id, ticket_category=support.id)
@@ -356,8 +430,14 @@ class Setup(commands.Cog):
         await self._text(g, staff_cat, N["logs"], "log_channel", old=OLD["logs"])
         await self._text(g, staff_cat, N["mod"], "mod_channel", old=OLD["mod"])
 
+        await self._order_channels(g)
+        afk = g.get_channel(store.get(g.id, AFK_KEY) or 0)
+        if afk is not None:
+            await g.edit(afk_channel=afk, afk_timeout=AFK_TIMEOUT, reason="XIII /setup")
+
         # --- оформленные панели (повторный /setup пересоздаёт их)
         await self._post_panels(ch_rules, ch_verify, ch_roles, ch_tickets, ch_welcome)
+        await self._stream_panel(ch_stream)
 
         # --- иконка и баннер
         note = ""
@@ -369,6 +449,17 @@ class Setup(commands.Cog):
                                            + order_note
                                            + (f"\nУдалены старые роли: {', '.join(removed)}." if removed else "")
                                            + note))
+
+    @app_commands.command(name="art", description="Поставить иконку, баннер и фон приглашения, больше ничего не меняя")
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def art_cmd(self, inter: discord.Interaction):
+        if not inter.guild.me.guild_permissions.manage_guild:
+            return await inter.response.send_message(
+                embed=fail("Боту нужно право «Управлять сервером»."), ephemeral=True)
+        await inter.response.defer(ephemeral=True, thinking=True)
+        note = (await self._apply_art(inter.guild)).strip()
+        await inter.followup.send(embed=(fail if "✗" in note else ok)(note))
 
     @app_commands.command(name="rules", description="Обновить панель правил (текст — в bot/rules.py)")
     @app_commands.default_permissions(administrator=True)
@@ -407,8 +498,7 @@ class Setup(commands.Cog):
         e.set_image(url="attachment://header_verify.gif")
         await verify.send(file=asset("header_verify.gif"), embed=e, view=VerifyView())
 
-        e = embed("Роли", "**🎨 Цвет ника** — алый, белый или чёрный.\n"
-                  "**🔔 Уведомления** — выбери, о чём тебя пинговать.\n"
+        e = embed("Роли", "**🔔 Уведомления** — выбери, о чём тебя пинговать.\n"
                   "**📝 Анкета** — поменять пол, возраст, игры и ранг.")
         e.set_image(url="attachment://header_roles.gif")
         await roles.send(file=asset("header_roles.gif"), embed=e, view=RolesView())
@@ -420,24 +510,50 @@ class Setup(commands.Cog):
         if not [m async for m in welcome.history(limit=1)]:
             await welcome.send(file=asset("header_welcome.gif"))
 
-    async def _apply_art(self, g: discord.Guild) -> str:
-        msgs = []
-        icon = (ASSETS / "server_icon.gif").read_bytes()
-        banner = (ASSETS / "server_banner.gif").read_bytes()
-        if "ANIMATED_ICON" in g.features:
-            await g.edit(icon=icon)
-            msgs.append("иконка ✓")
-        else:  # без бустов анимация недоступна — ставим первый кадр
-            await g.edit(icon=_first_frame(icon))
-            msgs.append("иконка ✓ (статичная: для анимации нужен 1 уровень бустов)")
-        if "BANNER" in g.features or "ANIMATED_BANNER" in g.features:
+    async def _stream_panel(self, ch: discord.TextChannel):
+        """Панель с кнопкой на Twitch. Повторный /setup правит то же сообщение, анонсы не трогает."""
+        name = TWITCH_URL.rstrip("/").rsplit("/", 1)[-1]
+        e = embed(f"twitch · {name}", "Здесь появляются анонсы стримов.\n"
+                  "Кнопки ниже открывают twitch и telegram-канал — подпишись, чтобы не пропустить эфир.")
+        e.set_image(url="attachment://header_stream.gif")
+        if mid := store.get(ch.guild.id, "twitch_panel"):
             try:
-                await g.edit(banner=banner if "ANIMATED_BANNER" in g.features else _first_frame(banner))
-                msgs.append("баннер ✓")
+                await ch.get_partial_message(mid).edit(embed=e, view=StreamerView())
+                return
+            except discord.NotFound:
+                pass  # панель удалили вручную — отправим новую
+        m = await ch.send(file=asset("header_stream.gif"), embed=e, view=StreamerView())
+        store.set(ch.guild.id, twitch_panel=m.id)
+        try:
+            await m.pin(reason="XIII /setup")
+        except discord.HTTPException:
+            pass
+
+    async def _apply_art(self, g: discord.Guild) -> str:
+        """Ставит иконку, баннер и фон приглашения. Ошибка в одном не мешает остальным."""
+        plan = [  # поле, файл, название, что нужно для картинки, что нужно для анимации, подсказка
+            ("icon", "server_icon.gif", "иконка", None, "ANIMATED_ICON", ""),
+            ("banner", "server_banner.gif", "баннер", "BANNER", "ANIMATED_BANNER", "нужен 2 уровень бустов"),
+            ("splash", "invite_splash.png", "фон приглашения", "INVITE_SPLASH", None, "нужен 1 уровень бустов"),
+        ]
+        msgs = []
+        for field, file, title, need, animated, hint in plan:
+            moving = animated is not None and animated in g.features
+            if need and need not in g.features and not moving:
+                msgs.append(f"{title} — {hint}")
+                continue
+            path = ASSETS / file
+            if not path.exists():
+                msgs.append(f"{title} ✗ (нет файла {file}, запусти python generate_assets.py)")
+                continue
+            data = path.read_bytes()
+            if animated and not moving:  # анимация недоступна — ставим первый кадр
+                data = _first_frame(data)
+            try:
+                await g.edit(**{field: data}, reason="XIII: оформление")
+                msgs.append(f"{title} ✓" + (" (без анимации: не хватает бустов)" if animated and not moving else ""))
             except discord.HTTPException as e:
-                msgs.append(f"баннер ✗ ({e.text})")
-        else:
-            msgs.append("баннер — нужен 2 уровень бустов, файл лежит в assets/generated")
+                msgs.append(f"{title} ✗ ({e.text or e.status})")
         return "\n\n" + " · ".join(msgs)
 
 

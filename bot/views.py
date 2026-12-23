@@ -8,16 +8,24 @@ import discord
 import anketa
 from core import embed, fail, log, ok, role, store, BLACK, WHITE
 
-COLOR_ROLES = {  # ключ хранилища → (название, цвет, эмодзи)
-    "color_red": ("Алый", 0xC81020, "🩸"),
-    "color_white": ("Белый", 0xF5F0EC, "🤍"),
-    "color_black": ("Чёрный", 0x1A1A1A, "🖤"),
+TWITCH_URL = "https://www.twitch.tv/ioshiru"  # канал стримера: кнопка в «стрим» и в приветствии
+TELEGRAM_URL = "https://t.me/ioshiruvprime"  # там же и в онбординге
+PING_ROLES = {  # название, символ, цвет
+    "ping_news": ("news", "⋆˚", 0xFFD166),
+    "ping_events": ("events", "𝜗𝜚", 0xEF476F),
+    "ping_games": ("games", "⪩⪨", 0x06D6A0),
 }
-PING_ROLES = {  # название, эмодзи, цвет
-    "ping_news": ("Новости", "🔔", 0xFFD166),
-    "ping_events": ("Ивенты", "🎉", 0xEF476F),
-    "ping_games": ("Игры", "🎮", 0x06D6A0),
-}
+
+
+# ---------------------------------------------------------------- ссылки стримера
+
+class StreamerView(discord.ui.View):
+    """Кнопки-ссылки: Twitch и Telegram стримера."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(label="смотреть на twitch", url=TWITCH_URL))
+        self.add_item(discord.ui.Button(label="telegram", url=TELEGRAM_URL))
 
 
 # ---------------------------------------------------------------- верификация
@@ -39,26 +47,9 @@ class VerifyView(discord.ui.View):
 
 # ---------------------------------------------------------------- роли
 
-class ColorSelect(discord.ui.Select):
-    def __init__(self):
-        opts = [discord.SelectOption(label=n, emoji=em, value=k) for k, (n, _, em) in COLOR_ROLES.items()]
-        opts.append(discord.SelectOption(label="Без цвета", emoji="✖️", value="none"))
-        super().__init__(placeholder="🎨 Цвет ника", options=opts, custom_id="lyc:colors")
-
-    async def callback(self, inter: discord.Interaction):
-        member = inter.user
-        all_colors = [r for k in COLOR_ROLES if (r := role(inter.guild, k))]
-        await member.remove_roles(*[r for r in all_colors if r in member.roles], reason="Смена цвета")
-        choice = self.values[0]
-        if choice != "none" and (r := role(inter.guild, choice)):
-            await member.add_roles(r, reason="Смена цвета")
-            return await inter.response.send_message(embed=ok(f"Теперь твой цвет — {r.mention}"), ephemeral=True)
-        await inter.response.send_message(embed=ok("Цвет снят."), ephemeral=True)
-
-
 class PingSelect(discord.ui.Select):
     def __init__(self):
-        opts = [discord.SelectOption(label=n, emoji=em, value=k) for k, (n, em, _) in PING_ROLES.items()]
+        opts = [discord.SelectOption(label=anketa.role_name(n, em), value=k) for k, (n, em, _) in PING_ROLES.items()]
         super().__init__(placeholder="🔔 Уведомления (можно несколько)", options=opts,
                          min_values=0, max_values=len(opts), custom_id="lyc:pings")
 
@@ -79,7 +70,6 @@ class PingSelect(discord.ui.Select):
 class RolesView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        self.add_item(ColorSelect())
         self.add_item(PingSelect())
 
     @discord.ui.button(label="Изменить анкету", emoji="📝", style=discord.ButtonStyle.secondary,

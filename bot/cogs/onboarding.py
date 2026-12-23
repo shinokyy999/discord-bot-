@@ -4,6 +4,8 @@
 ранг) сразу после нажатия «Присоединиться», ещё до каналов. Роли выдаёт сам Discord.
 Изменить ответы потом можно в меню сервера → «Каналы и роли», кнопкой в ┃📝・анкета
 или командой /anketa.
+
+/onboarding-off временно выключает анкету при входе, вопросы при этом сохраняются.
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ from discord.ext import commands
 
 import anketa
 from core import channel, fail, ok, role, store
+from views import TELEGRAM_URL
 
 MC, DD = discord.OnboardingPromptType.multiple_choice, discord.OnboardingPromptType.dropdown
 # Основные игры по важности: если все не влезают в вопрос, остаются первые из списка.
@@ -73,12 +76,26 @@ class Onboarding(commands.Cog):
             for key in keys or group:
                 name, emoji, _ = group[key]
                 if r := role(g, key):
-                    options.append(discord.OnboardingPromptOption(title=name, emoji=emoji, roles=[r]))
+                    options.append(discord.OnboardingPromptOption(title=anketa.role_name(name, emoji), roles=[r]))
             if options:
                 prompts.append(discord.OnboardingPrompt(type=kind, title=title, options=options,
                                                         single_select=single, required=required,
                                                         in_onboarding=True))
         return prompts
+
+    @staticmethod
+    def _telegram(g: discord.Guild) -> list[discord.OnboardingPrompt]:
+        """Необязательный вопрос с адресом Telegram-канала. Ссылки в онбординге не нажимаются,
+        поэтому ответ ведёт в канал «стрим», где есть кнопка."""
+        ch = channel(g, "news_channel")
+        if not ch:
+            return []
+        address = TELEGRAM_URL.removeprefix("https://")
+        option = discord.OnboardingPromptOption(
+            title=anketa.role_name("хочу подписаться", "✧"),
+            description="Кнопка со ссылкой — в канале «стрим»", channels=[ch])
+        return [discord.OnboardingPrompt(type=MC, title=f"Наш telegram: {address}", options=[option],
+                                         single_select=True, required=False, in_onboarding=True)]
 
     @app_commands.command(name="onboarding", description="Анкета сразу при входе на сервер (онбординг Discord)")
     @app_commands.default_permissions(administrator=True)
@@ -93,9 +110,12 @@ class Onboarding(commands.Cog):
 
         defaults = [ch for k in DEFAULT_CHANNELS if (ch := channel(g, k))]
         last_error = None
-        for variant, layout in LAYOUTS:
+        # сначала с вопросом про Telegram; если Discord не примет ни один вариант — без него
+        telegram = self._telegram(g)
+        attempts = [(v, lay, tg) for tg in ([telegram, []] if telegram else [[]]) for v, lay in LAYOUTS]
+        for variant, layout, tg in attempts:
             try:
-                await g.edit_onboarding(prompts=self._prompts(g, layout), default_channels=defaults,
+                await g.edit_onboarding(prompts=self._prompts(g, layout) + tg, default_channels=defaults,
                                         enabled=True, mode=discord.OnboardingMode.default,
                                         reason="XIII /onboarding")
                 break
@@ -110,9 +130,26 @@ class Onboarding(commands.Cog):
         await inter.followup.send(embed=ok(
             "Готово! Теперь каждый, кто заходит на сервер, сразу видит анкету: "
             "**пол**, **возраст**, **игры** и **ранг в Valorant**. Роли выдаются по ответам.\n"
-            f"Игры в онбординге: {variant} (полный список — в /anketa).\n\n"
+            f"Игры в онбординге: {variant} (полный список — в /anketa).\n"
+            f"Telegram в онбординге: {'есть' if tg else 'Discord не принял, остались кнопки'}.\n\n"
             "Проверь с другого аккаунта: выйди с сервера и зайди по приглашению.\n"
             "Изменить вопросы вручную: **Настройки сервера → Онбординг**."))
+
+    @app_commands.command(name="onboarding-off", description="Временно выключить анкету при входе (вопросы сохранятся)")
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.guild_only()
+    async def onboarding_off(self, inter: discord.Interaction):
+        await inter.response.defer(ephemeral=True, thinking=True)
+        try:
+            # передаём только enabled: вопросы и каналы остаются в Discord как были
+            await inter.guild.edit_onboarding(enabled=False, reason="XIII /onboarding-off")
+        except discord.HTTPException as e:
+            return await inter.followup.send(embed=fail(f"Не удалось выключить онбординг: {e.text}"))
+        store.set(inter.guild.id, onboarding=False)
+        await inter.followup.send(embed=ok(
+            "Онбординг выключен: новые участники больше не видят анкету при входе. Вопросы сохранены.\n"
+            "Анкета в канале и команда /anketa работают как раньше.\n"
+            "Включить обратно: /onboarding."))
 
 
 async def setup(bot):

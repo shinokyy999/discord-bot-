@@ -1,7 +1,7 @@
 """Анкета: всплывающее окно с выбором пола, возраста, игр и ранга в Valorant.
 
 Каждый вариант — это роль. Списки ниже можно свободно менять: ключ (слева) — внутреннее
-имя для хранилища, справа — название роли, эмодзи и цвет. После правки запусти /setup ещё раз,
+имя для хранилища, справа — название роли, символ и цвет. После правки запусти /setup ещё раз,
 чтобы бот создал новые роли.
 """
 from __future__ import annotations
@@ -10,63 +10,65 @@ import discord
 
 from core import embed, fail, log, ok, role, store, WHITE
 
-# название, эмодзи, цвет роли. В Discord роль называется «эмодзи название»,
+# название, символ, цвет роли. Символы — текстовые, как в названиях каналов: Discord не принимает
+# их в поле emoji, поэтому они стоят прямо в тексте. \ufe0e просит показать ♂ и ♀ текстом, а не эмодзи.
+# В Discord роль называется «⁝ название﹒символ»,
 # а цвет виден точкой у роли в профиле.
 GENDER = {
-    "gender_male": ("Парень", "♂️", 0x5B8DEF),
-    "gender_female": ("Девушка", "♀️", 0xF06292),
+    "gender_male": ("boy", "♂\ufe0e", 0x5B8DEF),
+    "gender_female": ("girl", "♀\ufe0e", 0xF06292),
 }
 AGE = {  # Discord разрешает аккаунты с 13 лет; цвета — от светло-розового к тёмно-красному
-    "age_13": ("13–15", "🌱", 0xFFC1CC),
-    "age_16": ("16–17", "🌿", 0xFF8FA3),
-    "age_18": ("18–20", "🌺", 0xE8506A),
-    "age_21": ("21–24", "🥀", 0xC81020),
-    "age_25": ("25+", "🍷", 0x7A0A18),
+    "age_13": ("13–15", "⋆", 0xFFC1CC),
+    "age_16": ("16+", "⊹", 0xFF8FA3),
+    "age_18": ("18+", "✧", 0xE8506A),
+    "age_21": ("20+", "✦", 0xC81020),
+    "age_25": ("25+", "✮", 0x7A0A18),
 }
 GAMES = {  # цвета — фирменные цвета игр
-    "game_valorant": ("Valorant", "🔫", 0xFF4655),
-    "game_fortnite": ("Fortnite", "🪂", 0x9D4DBB),
-    "game_dota": ("Dota 2", "🛡️", 0xA72714),
-    "game_cs2": ("CS2", "💣", 0xDE9B35),
-    "game_deadlock": ("Deadlock", "🕯️", 0xB08D57),
-    "game_roblox": ("Roblox", "🧱", 0x00A2FF),
-    "game_dbd": ("Dead by Daylight", "🔪", 0x9E1B1B),
-    "game_overwatch": ("Overwatch 2", "🦾", 0xF99E1A),
-    "game_rivals": ("Marvel Rivals", "🦸", 0xE62429),
-    "game_lol": ("League of Legends", "⚔️", 0xC8AA6E),
-    "game_minecraft": ("Minecraft", "⛏️", 0x62B47A),
-    "game_osu": ("osu!", "🎵", 0xFF66AA),
-    "game_pubg": ("PUBG", "🍳", 0xF2A900),
-    "game_sims": ("The Sims", "💚", 0x3FBF3F),
+    "game_valorant": ("valorant", "⌖", 0xFF4655),
+    "game_fortnite": ("fortnite", "⌂", 0x9D4DBB),
+    "game_dota": ("dota 2", "⟁", 0xA72714),
+    "game_cs2": ("cs2", "✹", 0xDE9B35),
+    "game_deadlock": ("deadlock", "☥", 0xB08D57),
+    "game_roblox": ("roblox", "⧈", 0x00A2FF),
+    "game_dbd": ("dead by daylight", "♰", 0x9E1B1B),
+    "game_overwatch": ("overwatch 2", "⊚", 0xF99E1A),
+    "game_rivals": ("marvel rivals", "✯", 0xE62429),
+    "game_lol": ("league of legends", "❖", 0xC8AA6E),
+    "game_minecraft": ("minecraft", "⌗", 0x62B47A),
+    "game_osu": ("osu!", "♫", 0xFF66AA),
+    "game_pubg": ("pubg", "⊕", 0xF2A900),
+    "game_sims": ("the sims", "⟡", 0x3FBF3F),
 }
 RANKS = {  # ранги Valorant: цвета как в игре
-    "rank_iron": ("Iron", "⚫", 0x6B6B6B),
-    "rank_bronze": ("Bronze", "🟤", 0xA5855D),
-    "rank_silver": ("Silver", "⚪", 0xBBC2C2),
-    "rank_gold": ("Gold", "🟡", 0xECB13D),
-    "rank_platinum": ("Platinum", "🔷", 0x59A9B6),
-    "rank_diamond": ("Diamond", "💎", 0xB489C4),
-    "rank_ascendant": ("Ascendant", "🟢", 0x2FA866),
-    "rank_immortal": ("Immortal", "🔺", 0xBB3D65),
-    "rank_radiant": ("Radiant", "☀️", 0xFFF2A8),
+    "rank_iron": ("iron", "⌑", 0x6B6B6B),
+    "rank_bronze": ("bronze", "◦", 0xA5855D),
+    "rank_silver": ("silver", "☽", 0xBBC2C2),
+    "rank_gold": ("gold", "✶", 0xECB13D),
+    "rank_platinum": ("platinum", "⬦", 0x59A9B6),
+    "rank_diamond": ("diamond", "◇", 0xB489C4),
+    "rank_ascendant": ("ascendant", "▵", 0x2FA866),
+    "rank_immortal": ("immortal", "♱", 0xBB3D65),
+    "rank_radiant": ("radiant", "☼", 0xFFF2A8),
 }
 SKIP = "skip"
 GROUPS = {"gender": GENDER, "age": AGE, "games": GAMES, "rank": RANKS}
 
 
 def role_name(name: str, emoji: str) -> str:
-    """Как роль называется в Discord."""
-    return f"{emoji} {name}"
+    """Как роль называется в Discord — в стиле каналов: «⁝ название﹒символ»."""
+    return f"⁝ {name}﹒{emoji}"
 
 
 def _options(group: dict, member: discord.Member, skip_label: str | None):
     opts = []
     for key, (name, emoji, *_) in group.items():
         r = role(member.guild, key)
-        opts.append(discord.SelectOption(label=name, emoji=emoji, value=key,
+        opts.append(discord.SelectOption(label=role_name(name, emoji), value=key,
                                          default=bool(r and r in member.roles)))
     if skip_label:
-        opts.append(discord.SelectOption(label=skip_label, emoji="✖️", value=SKIP))
+        opts.append(discord.SelectOption(label=f"⁝ {skip_label.lower()}﹒✕", value=SKIP))
     return opts
 
 
@@ -130,7 +132,7 @@ class ProfileModal(discord.ui.Modal):
 
 def summary(member: discord.Member, chosen: set[str]) -> str:
     def names(group):
-        return ", ".join(f"{e} {n}" for k, (n, e, *_) in group.items() if k in chosen) or "—"
+        return ", ".join(f"{n} {e}" for k, (n, e, *_) in group.items() if k in chosen) or "—"
     return (f"**Пол:** {names(GENDER)}\n**Возраст:** {names(AGE)}\n**Игры:** {names(GAMES)}\n"
             f"**Ранг Valorant:** {names(RANKS)}")
 

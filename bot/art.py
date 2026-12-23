@@ -352,29 +352,112 @@ def _mirror_flower(fl: Image.Image) -> Image.Image:
     return _with_opacity(m, 0.55)
 
 
-def server_banner(w: int = 960, h: int = 540, frames: int = 48) -> bytes:
-    ps = petals(w, h, 26, seed=11)
-    f_big = font(FONT_DISPLAY, int(h * 0.46))
-    cal = calligraphy(BLACK)
-    cal = _with_opacity(cal.resize((int(cal.width * h / cal.height), h)), 0.07)
+def _petal_layer(ps: list[Petal], w: int, h: int, t: float) -> Image.Image:
+    """Лепестки со сглаженными краями (рисуются вдвое крупнее и уменьшаются)."""
+    layer = Image.new("RGBA", (w * 2, h * 2), RED + (0,))
+    d = ImageDraw.Draw(layer)
+    for p in ps:
+        p.draw(d, t)
+    return layer.resize((w, h), Image.LANCZOS)
+
+
+def server_banner(w: int = 960, h: int = 540, frames: int = 48, light: bool = True) -> bytes:
+    """Баннер сервера: крупная XIII слева, ликорис в круге энсо справа.
+
+    Discord пишет название сервера поверх верхней части, поэтому надпись опущена ниже центра.
+    В списке каналов баннер шириной всего 240 px — мелкого текста здесь нет намеренно.
+    """
+    ps = petals(w * 2, h * 2, 20, seed=11)
+    for p in ps:
+        p.size *= 2.2
+        p.sway *= 2
+    f_big = font(FONT_DISPLAY, int(h * 0.60))
+    cal = calligraphy(BLACK if light else WHITE)
+    cal = _with_opacity(cal.resize((int(cal.width * h / cal.height), h), Image.LANCZOS), 0.06)
+    ring_size = int(h * 0.86)
+    ring = _with_opacity(enso(ring_size, -math.pi / 2 + 0.6), 0.55 if light else 0.8)
+    cx, cy = int(w * 0.715), int(h * 0.50)  # центр круга
+    tx, ty = w * 0.245, h * 0.56            # центр надписи
+    line = brush_line(int(w * 0.36), 1.0, 7)
+    if not light:
+        pat = brush_pattern()
+        pat = _with_opacity(pat.resize((int(pat.width * h * 1.1 / pat.height), int(h * 1.1)), Image.LANCZOS), 0.22)
+        halo = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(halo).ellipse((cx - h * 0.45, cy - h * 0.45, cx + h * 0.45, cy + h * 0.45), fill=80)
+        halo = halo.filter(ImageFilter.GaussianBlur(h // 7))
+        red = Image.new("RGBA", (w, h), DEEP_RED + (0,))
+        red.putalpha(halo)
     out = []
     for i in range(frames):
         t = i / frames
-        im = background(w, h, t, 0.12)
+        if light:
+            im = background(w, h, t, 0.10)
+        else:
+            im = Image.new("RGBA", (w, h), BLACK + (255,))
+            for x in range(-(int(t * pat.width) % pat.width), w, pat.width):
+                im.alpha_composite(pat, (x, (h - pat.height) // 2))
+            im.alpha_composite(red)
         im.alpha_composite(cal, (0, 0))
-        fl = swaying_flower(int(h * 0.95), t, 3)
-        pos = (int(w * 0.50), h - fl.height + 20)
-        im.alpha_composite(glow(fl, 24, 0.25), pos)
+        im.alpha_composite(ring, (cx - ring_size // 2, cy - ring_size // 2))
+        fl = swaying_flower(int(h * 0.88), t, 3)
+        pos = (cx - fl.width // 2, h - fl.height + 6)
+        im.alpha_composite(glow(fl, 24, 0.25 if light else 0.3), pos)
+        if not light:  # на чёрном тёмные лепестки и тычинки теряются — высветляем
+            r, g, b, a = fl.split()
+            fl = Image.merge("RGBA", (r.point(lambda v: min(255, int(v * 1.15 + 45))),
+                                      g.point(lambda v: min(255, int(v * 1.5 + 8))),
+                                      b.point(lambda v: min(255, int(v * 1.5 + 12))), a))
         im.alpha_composite(fl, pos)
+        im.alpha_composite(_petal_layer(ps, w, h, t))
         d = ImageDraw.Draw(im)
-        for p in ps:
-            p.draw(d, t)
-        pulse = 0.75 + 0.25 * math.sin(t * math.tau)
-        centered_text(d, (w * 0.30, h * 0.46), "XIII", f_big, tuple(int(c * pulse + 40 * (1 - pulse)) for c in RED))
-        line = brush_line(int(w * 0.32), 1.0, 5)
-        im.alpha_composite(line, (int(w * 0.30 - line.width / 2), int(h * 0.66)))
+        if not light:
+            d.text((tx + 5, ty + 5), "XIII", font=f_big, fill=RED, anchor="mm")
+        centered_text(d, (tx, ty), "XIII", f_big, RED if light else WHITE)
+        im.alpha_composite(line, (int(tx - line.width / 2), int(h * 0.80)))
         out.append(im)
     return to_gif(out, SLOW)
+
+
+def invite_splash(w: int = 1920, h: int = 1080) -> bytes:
+    """Фон страницы приглашения: поле ликорисов без надписей (статичный PNG).
+
+    Окно входа ложится по центру: его обрамляет круг энсо, а цветы растут по бокам.
+    """
+    im = background(w, h, 0.0, 0.08)
+    ring_size = int(h * 0.94)
+    im.alpha_composite(_with_opacity(enso(ring_size, -math.pi / 2 + 0.6), 0.50),
+                       ((w - ring_size) // 2, (h - ring_size) // 2))
+    # (центр по x, высота, наклон, отражён) в долях; слои от дальнего к ближнему
+    layers = [
+        (0.28, 5, [(0.05, 0.62, 4, False), (0.20, 0.50, -3, True), (0.33, 0.36, 3, False), (0.44, 0.27, -4, True),
+                   (0.56, 0.29, 4, False), (0.68, 0.38, -3, True), (0.81, 0.52, 3, False), (0.96, 0.60, -4, True)]),
+        (0.60, 2, [(0.01, 0.50, 5, True), (0.27, 0.40, -5, False), (0.38, 0.24, 4, True),
+                   (0.62, 0.23, -4, False), (0.74, 0.42, 5, True), (0.99, 0.48, -5, False)]),
+        (1.00, 0, [(0.13, 0.76, 5, False), (0.235, 0.36, -7, True), (0.02, 0.32, 6, False),
+                   (0.87, 0.80, -5, True), (0.765, 0.33, 7, False), (0.98, 0.35, -6, True)]),
+    ]
+    for opacity, blur, flowers in layers:
+        layer = Image.new("RGBA", (w, h), RED + (0,))
+        for x, size, tilt, mirrored in flowers:
+            fl = swaying_flower(int(h * size), 0.25, tilt)
+            if mirrored:
+                fl = fl.transpose(Image.FLIP_LEFT_RIGHT)
+            pos = (int(w * x - fl.width / 2), h - fl.height + int(h * 0.02))
+            stamp = Image.new("RGBA", (w, h), RED + (0,))
+            stamp.paste(fl, pos)
+            if opacity == 1:
+                layer.alpha_composite(glow(stamp, 30, 0.22))
+            layer.alpha_composite(stamp)
+        if blur:
+            layer = layer.filter(ImageFilter.GaussianBlur(blur))
+        im.alpha_composite(_with_opacity(layer, opacity))
+    ps = petals(w * 2, h * 2, 60, seed=11)
+    for p in ps:
+        p.size *= 3
+    im.alpha_composite(_petal_layer(ps, w, h, 0.0))
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, "PNG", optimize=True)
+    return buf.getvalue()
 
 
 def server_icon(size: int = 512, frames: int = 48) -> bytes:
@@ -413,7 +496,7 @@ def enso(size: int, rot: float, seed: int = 8) -> Image.Image:
     cx = cy = S / 2
     R = S * 0.43
     bristles = [(rnd.uniform(-1, 1), rnd.uniform(0.75, 1.0), rnd.uniform(0.82, 1.0)) for _ in range(9)]
-    steps = 420
+    steps = 420 if size <= 600 else size * 3  # на крупном круге редкие шаги видны как точки
     sweep = math.radians(318)
     for off, alpha_k, length_k in bristles:
         for i in range(int(steps * length_k)):

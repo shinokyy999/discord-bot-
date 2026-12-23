@@ -9,7 +9,7 @@ import anketa
 from core import asset, channel, embed, fail, ok, RED, WHITE, BLACK
 
 COLORS = {"красный": RED, "белый": WHITE, "чёрный": BLACK}
-HEADERS = ["нет", "news", "welcome", "rules", "roles", "tickets", "verify"]
+HEADERS = ["нет", "news", "stream", "welcome", "rules", "roles", "tickets", "verify"]
 
 
 class EmbedModal(discord.ui.Modal, title="Объявление · XIII"):
@@ -40,11 +40,11 @@ class Utility(commands.Cog):
     @app_commands.command(name="help", description="Все команды бота")
     async def help(self, inter: discord.Interaction):
         e = embed("XIII · команды", "Красный, белый, чёрный — и немного магии.")
-        e.add_field(name="🌺 Оформление", value="`/setup` `/onboarding` `/stickers` `/emojis` `/embed` `/welcome-test` `/divider`", inline=False)
+        e.add_field(name="🌺 Оформление", value="`/setup` `/art` `/onboarding` `/onboarding-off` `/stickers` `/emojis` `/embed` `/welcome-test` `/divider`", inline=False)
         e.add_field(name="⚔ Модерация", value="`/ban` `/unban` `/kick` `/mute` `/unmute` `/clear`\n"
                                               "`/warn` `/warns` `/clearwarns`", inline=False)
         e.add_field(name="🎴 Разное", value="`/invite` `/anketa` `/userinfo` `/serverinfo` `/avatar` `/ping` `/perms`", inline=False)
-        e.add_field(name="🔘 Кнопки", value="Верификация, цветные роли, уведомления, тикеты, голосовые комнаты — "
+        e.add_field(name="🔘 Кнопки", value="Верификация, уведомления, тикеты, голосовые комнаты — "
                                             "появляются после `/setup`.", inline=False)
         e.set_thumbnail(url=self.bot.user.display_avatar.url)
         await inter.response.send_message(embed=e, ephemeral=True)

@@ -16,6 +16,7 @@ HEADERS = {
     "verify": ("Verify", "認証"),
     "tickets": ("Support", "支援"),
     "news": ("News", "お知らせ"),
+    "stream": ("Stream", "配信"),
 }
 
 
@@ -37,6 +38,8 @@ def main():
     save("bot_avatar_dark.gif", gif)
     save("bot_avatar_dark.png", png)
     save("server_banner.gif", art.server_banner())
+    save("server_banner_dark.gif", art.server_banner(light=False))
+    save("invite_splash.png", art.invite_splash())
     save("divider.gif", art.divider())
     for key, (title, jp) in HEADERS.items():
         save(f"header_{key}.gif", art.header_banner(title, jp))
